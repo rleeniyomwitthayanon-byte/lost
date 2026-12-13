@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบแสดงผลแผนภูมิวงกลม - สรุปข้อมูลการร้องเรียน (M1 - M12)</title>
+    <!-- Tailwind CSS สำหรับตกแต่ง UI -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js สำหรับสร้างแผนภูมิวงกลม -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Chart.js DataLabels Plugin สำหรับแสดงตัวเลขและเปอร์เซ็นต์บนกราฟ -->
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
+    <!-- SheetJS (xlsx) สำหรับอ่านไฟล์ Excel (.xlsx) ที่ดาวน์โหลดมาจาก Lark Sheets -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <!-- Google Fonts: Prompt & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Prompt', 'Inter', sans-serif;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- Header / Navbar -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-indigo-600 text-white p-2.5 rounded-xl shadow-md shadow-indigo-200">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold text-slate-900">Dashboard สรุปข้อมูลการร้องเรียน (คอลัมน์ J)</h1>
+                    <p class="text-xs sm:text-sm text-slate-500">วิเคราะห์สัดส่วน "ร้องเรียน" vs "ร้องเรียนไม่สำเร็จ" vs "ไม่ร้องเรียน" (M1 - M12)</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button onclick="syncFromGoogleSheet(true)" 
+                        id="btnSyncGoogle"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition cursor-pointer">
+                    <svg id="syncIcon" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    <span id="syncBtnText">ซิงค์ข้อมูลสด (Google Sheets)</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Sheet Selector Pills (ALL, M1 - M12) -->
+        <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                <span class="text-sm font-semibold text-slate-700">เลือกชีตที่ต้องการดูแผนภูมิ (Sheet):</span>
+                <div class="flex items-center gap-2 text-xs text-slate-500">
+                    <span>รูปแบบกราฟ:</span>
+                    <button onclick="setChartType('pie')" id="btnPie" class="px-2.5 py-1 rounded-lg font-medium bg-indigo-600 text-white transition">วงกลม (Pie)</button>
+                    <button onclick="setChartType('doughnut')" id="btnDoughnut" class="px-2.5 py-1 rounded-lg font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition">โดนัท (Doughnut)</button>
+                </div>
+            </div>
+            <div id="sheetTabs" class="flex flex-wrap gap-2">
+                <!-- ปุ่มเลือกชีตจะถูกสร้างด้วย JavaScript -->
+            </div>
+        </div>
+
+        <!-- KPI Summary Cards (4 Cards: Total, Complaint, Unsuccessful Complaint, Non-Complaint) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- Total -->
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">ทั้งหมด (<span id="kpiSheetLabel">รวม M1-M12</span>)</p>
+                    <p class="text-2xl sm:text-3xl font-bold text-slate-900 mt-1" id="kpiTotal">0</p>
+                    <p class="text-xs text-slate-400 mt-1">ข้อมูลจากคอลัมน์ J</p>
+                </div>
+                <div class="bg-slate-100 text-slate-600 p-3 rounded-2xl">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                </div>
+            </div>
+
+            <!-- Complaint (ร้องเรียนสำเร็จ) -->
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-emerald-100 flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-emerald-600 uppercase tracking-wider">ร้องเรียนสำเร็จ</p>
+                    <div class="flex items-baseline gap-2 mt-1">
+                        <p class="text-2xl sm:text-3xl font-bold text-emerald-600" id="kpiComplaint">0</p>
+                        <span class="text-xs font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full" id="kpiComplaintPct">0%</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1">สถานะ: ร้องเรียนสำเร็จ</p>
+                </div>
+                <div class="bg-emerald-50 text-emerald-600 p-3 rounded-2xl">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+            </div>
+
+            <!-- Unsuccessful Complaint (ร้องเรียนไม่สำเร็จ) -->
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-rose-100 flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-rose-600 uppercase tracking-wider">ร้องเรียนไม่สำเร็จ</p>
+                    <div class="flex items-baseline gap-2 mt-1">
+                        <p class="text-2xl sm:text-3xl font-bold text-rose-600" id="kpiUnsuccessful">0</p>
+                        <span class="text-xs font-semibold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full" id="kpiUnsuccessfulPct">0%</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1">สถานะ: ร้องเรียนไม่สำเร็จ</p>
+                </div>
+                <div class="bg-rose-50 text-rose-600 p-3 rounded-2xl">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                </div>
+            </div>
+
+            <!-- Non-Complaint (ไม่ร้องเรียน) -->
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-amber-100 flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-medium text-amber-600 uppercase tracking-wider">ไม่ร้องเรียน</p>
+                    <div class="flex items-baseline gap-2 mt-1">
+                        <p class="text-2xl sm:text-3xl font-bold text-amber-600" id="kpiNonComplaint">0</p>
+                        <span class="text-xs font-semibold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full" id="kpiNonComplaintPct">0%</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1">สถานะ: ไม่ร้องเรียน</p>
+                </div>
+                <div class="bg-amber-50 text-amber-600 p-3 rounded-2xl">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Chart & Summary Table Section -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- Left: Pie Chart Card -->
+            <div class="lg:col-span-5 bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="text-base sm:text-lg font-bold text-slate-900" id="chartTitle">แผนภูมิวงกลม: ภาพรวมทุกชีต (M1 - M12)</h3>
+                        <p class="text-xs text-slate-500">สัดส่วน ร้องเรียนสำเร็จ / ร้องเรียนไม่สำเร็จ / ไม่ร้องเรียน</p>
+                    </div>
+                </div>
+                <div class="relative flex-grow min-h-[300px] sm:min-h-[360px] flex items-center justify-center">
+                    <canvas id="mainPieChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Right: Breakdown Table across M1 - M12 -->
+            <div class="lg:col-span-7 bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="text-base sm:text-lg font-bold text-slate-900">ตารางสรุปข้อมูลรายชีต (M1 - M12)</h3>
+                        <p class="text-xs text-slate-500">คลิกที่แถวของแต่ละชีตเพื่อดูแผนภูมิวงกลมของชีตนั้นๆ</p>
+                    </div>
+                </div>
+                
+                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs">
+                                <th class="py-3 px-3 font-semibold">Sheet</th>
+                                <th class="py-3 px-3 font-semibold text-right text-emerald-600">ร้องเรียนสำเร็จ</th>
+                                <th class="py-3 px-3 font-semibold text-right text-rose-600">ร้องเรียนไม่สำเร็จ</th>
+                                <th class="py-3 px-3 font-semibold text-right text-amber-600">ไม่ร้องเรียน</th>
+                                <th class="py-3 px-3 font-semibold text-right">รวมทั้งหมด</th>
+                                <th class="py-3 px-3 font-semibold text-right">% ร้องเรียน</th>
+                            </tr>
+                        </thead>
+                        <tbody id="summaryTableBody" class="divide-y divide-slate-100">
+                            <!-- แถวข้อมูลจะถูกสร้างด้วย JavaScript -->
+                        </tbody>
+                        <tfoot id="summaryTableFoot" class="bg-slate-50 font-bold text-slate-900 border-t-2 border-slate-200">
+                            <!-- แถวผลรวม -->
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Mini Grid: แผนภูมิวงกลมย่อยทั้ง 12 ชีต (M1 - M12) พร้อมกัน -->
+        <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+            <div class="mb-5">
+                <h3 class="text-base sm:text-lg font-bold text-slate-900">ภาพรวมแผนภูมิวงกลมแยกตามชีต (M1 - M12)</h3>
+                <p class="text-xs text-slate-500">แสดงสัดส่วนทั้ง 3 สถานะของทุกเดือนพร้อมกันเพื่อเปรียบเทียบแนวโน้ม</p>
+            </div>
+            <div id="miniChartsGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                <!-- การ์ดแผนภูมิย่อย M1 - M12 จะถูกสร้างที่นี่ -->
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-4 mt-8">
+        <div class="max-w-7xl mx-auto px-4 text-center text-xs text-slate-500">
+            สร้างขึ้นเพื่อแสดงผลแผนภูมิวงกลมจากข้อมูล Lark Sheets (คอลัมน์ J: ร้องเรียน / ร้องเรียนไม่สำเร็จ / ไม่ร้องเรียน)
+        </div>
+    </footer>
+
+    <!-- Modal สำหรับนำเข้าข้อมูลจากไฟล์ Excel/CSV หรือวางข้อมูล -->
+    <div id="importModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="text-lg font-bold text-slate-900">เชื่อมต่อ Google Sheets / นำเข้าข้อมูล</h3>
+                <button onclick="toggleImportModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Step 0: Google Sheets Live Sync -->
+            <div class="space-y-2 bg-emerald-50/70 p-4 rounded-xl border border-emerald-200">
+                <label class="block text-sm font-semibold text-emerald-900">
+                    เชื่อมต่อ Google Sheets แบบอัตโนมัติ (Realtime)
+                </label>
+                <p class="text-xs text-emerald-700">
+                    ระบบจะดึงข้อมูล <b>คอลัมน์ J</b> จากชีต <b>M1 - M12</b> โดยตรง (ต้องตั้งค่าแชร์ไฟล์เป็น <i>"ทุกคนที่มีลิงก์สามารถดูได้"</i>)
+                </p>
+                <div class="flex flex-col sm:flex-row gap-2 pt-1">
+                    <input type="text" id="googleSheetUrlInput" 
+                           value="https://docs.google.com/spreadsheets/d/14WlzJm01b04GqoJpHyt-OZwz7Yz1Fszt9OxNxj3O6IY/edit?usp=sharing"
+                           placeholder="วางลิงก์ Google Sheets ที่นี่..."
+                           class="flex-grow rounded-xl border border-emerald-300 px-3 py-2 text-xs bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                    <button onclick="saveAndSyncGoogleSheet()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-xl transition shrink-0">
+                        บันทึกและดึงข้อมูลทันที
+                    </button>
+                </div>
+            </div>
+
+            <!-- Step 1: Upload Excel (.xlsx) -->
+            <div class="space-y-2">
+                <label class="block text-sm font-semibold text-slate-800">
+                    วิธีที่ 1: อัปโหลดไฟล์ Excel (.xlsx) ที่ดาวน์โหลดมาจาก Lark Sheets (แนะนำ)
+                </label>
+                <p class="text-xs text-slate-500">
+                    ในหน้า Lark Sheets ให้กดเมนู <b>File &gt; Download as &gt; Excel (.xlsx)</b> แล้วเลือกไฟล์มาวางที่นี่ ระบบจะอ่านชีต <b>M1 ถึง M12</b> และดึงข้อมูลจาก <b>คอลัมน์ J</b> ให้อัตโนมัติ
+                </p>
+                <div class="mt-2 flex justify-center px-6 pt-5 pb-6 border-2 border-slate-300 border-dashed rounded-xl hover:border-indigo-500 transition bg-slate-50">
+                    <div class="space-y-1 text-center">
+                        <svg class="mx-auto h-10 w-10 text-slate-400" stroke="currentColor" fill="none" viewBox="0 0 48 48">
+                            <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                        <div class="flex text-sm text-slate-600 justify-center">
+                            <label for="excelFileInput" class="relative cursor-pointer bg-white rounded-md font-medium text-indigo-600 hover:text-indigo-500 px-2 py-0.5 border border-indigo-200">
+                                <span>เลือกไฟล์ .xlsx หรือ .csv</span>
+                                <input id="excelFileInput" type="file" accept=".xlsx, .xls, .csv" class="sr-only" onchange="handleFileUpload(event)">
+                            </label>
+                        </div>
+                        <p class="text-xs text-slate-400">รองรับไฟล์ .xlsx ที่มีชีต M1 - M12 (อ่านคอลัมน์ J อัตโนมัติ)</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="relative flex py-1 items-center">
+                <div class="flex-grow border-t border-slate-200"></div>
+                <span class="flex-shrink mx-4 text-xs text-slate-400 uppercase">หรือ</span>
+                <div class="flex-grow border-t border-slate-200"></div>
+            </div>
+
+            <!-- Step 2: Paste Column J Data -->
+            <div class="space-y-2">
+                <label class="block text-sm font-semibold text-slate-800">
+                    วิธีที่ 2: คัดลอกข้อมูลจากคอลัมน์ J มาวางโดยตรง
+                </label>
+                <div class="flex items-center gap-2">
+                    <span class="text-xs text-slate-600">บันทึกเข้าชีต:</span>
+                    <select id="pasteTargetSheet" class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium">
+                        <option value="M1">M1</option>
+                        <option value="M2">M2</option>
+                        <option value="M3">M3</option>
+                        <option value="M4">M4</option>
+                        <option value="M5">M5</option>
+                        <option value="M6">M6</option>
+                        <option value="M7">M7</option>
+                        <option value="M8">M8</option>
+                        <option value="M9">M9</option>
+                        <option value="M10">M10</option>
+                        <option value="M11">M11</option>
+                        <option value="M12">M12</option>
+                    </select>
+                </div>
+                <textarea id="pasteDataTextarea" rows="4" 
+                          placeholder="วางข้อความจากคอลัมน์ J ที่นี่ (เช่น ร้องเรียน, ร้องเรียนไม่สำเร็จ, ไม่ร้องเรียน ทีละบรรทัด)..." 
+                          class="w-full rounded-xl border border-slate-300 p-3 text-xs focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"></textarea>
+                <div class="flex justify-end">
+                    <button onclick="handlePastedData()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium rounded-xl transition">
+                        ประมวลผลข้อความที่วาง
+                    </button>
+                </div>
+            </div>
+
+            <!-- Message Box inside Modal -->
+            <div id="modalMessage" class="hidden p-3 rounded-xl text-xs font-medium"></div>
+        </div>
+    </div>
+
+    <script>
+        // ลงทะเบียน Plugin แสดงตัวเลขบนกราฟ
+        Chart.register(ChartDataLabels);
+
+        // ค่าคงที่สำหรับเชื่อมต่อ Google Sheets และการบันทึกข้อมูลลงเบราว์เซอร์
+        const DEFAULT_GSHEET_ID = '14WlzJm01b04GqoJpHyt-OZwz7Yz1Fszt9OxNxj3O6IY';
+        const STORAGE_KEY_GSHEET_ID = 'complaint_dashboard_gsheet_id_v1';
+        const STORAGE_KEY_DATA = 'complaint_dashboard_data_v1';
+        const STORAGE_KEY_SOURCE = 'complaint_dashboard_source_v1';
+
+        // รายชื่อชีต M1 - M12
+        const SHEET_NAMES = ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12'];
+        // สีมาตรฐานของกราฟทั้ง 3 สถานะ (ตรงกับ Tailwind -emerald-600, -rose-600, -amber-600)
+        const CHART_COLORS = {
+            complaint: '#059669',      // Emerald 600 (ร้องเรียนสำเร็จ)
+            unsuccessful: '#e11d48',   // Rose 600 (ร้องเรียนไม่สำเร็จ)
+            nonComplaint: '#d97706'    // Amber 600 (ไม่ร้องเรียน)
+        };
+        const CHART_HOVER_COLORS = {
+            complaint: '#047857',      // Emerald 700
+            unsuccessful: '#be123c',   // Rose 700
+            nonComplaint: '#b45309'    // Amber 700
+        };
+
+        // สร้างข้อมูลเริ่มต้นเป็น 0 ทั้งหมด (รอรับข้อมูลจริงจาก Google Sheets เท่านั้น)
+        function createEmptyData() {
+            const empty = {};
+            SHEET_NAMES.forEach(s => {
+                empty[s] = { complaint: 0, unsuccessful: 0, nonComplaint: 0 };
+            });
+            return empty;
+        }
+
+        // ตัวแปรสถานะ (State) ของแอปพลิเคชัน
+        let appData = createEmptyData();
+        let selectedSheet = 'ALL';
+        let chartType = 'pie';
+        let mainChartInstance = null;
+        let miniChartInstances = {};
+
+        // ฟังก์ชันเริ่มต้นทำงานเมื่อโหลดหน้าเว็บ (ล้างข้อมูลเก่าและดึงข้อมูลสดจาก Google Sheets)
+        window.onload = function() {
+            try {
+                localStorage.removeItem(STORAGE_KEY_DATA);
+                localStorage.removeItem(STORAGE_KEY_SOURCE);
+            } catch (e) {}
+
+            const savedSheetId = localStorage.getItem(STORAGE_KEY_GSHEET_ID) || DEFAULT_GSHEET_ID;
+            document.getElementById('googleSheetUrlInput').value = `https://docs.google.com/spreadsheets/d/${savedSheetId}/edit?usp=sharing`;
+            
+            renderSheetTabs();
+            updateDashboard();
+            renderMiniChartsGrid();
+
+            // ดึงข้อมูลสดจาก Google Sheets ทันทีที่เปิดหน้าเว็บ (ครั้งเดียว ไม่ตั้งเวลาวนซ้ำ)
+            syncFromGoogleSheet(false);
+        };
+
+        // แปลง URL หรือ ID ให้เป็น Spreadsheet ID
+        function extractGoogleSheetId(input) {
+            if (!input) return DEFAULT_GSHEET_ID;
+            const match = input.match(/\/d\/([a-zA-Z0-9-_]+)/);
+            return match ? match[1] : input.trim();
+        }
+
+        // บันทึก URL ใหม่และสั่งซิงค์ทันที
+        function saveAndSyncGoogleSheet() {
+            const urlVal = document.getElementById('googleSheetUrlInput').value;
+            const sheetId = extractGoogleSheetId(urlVal);
+            localStorage.setItem(STORAGE_KEY_GSHEET_ID, sheetId);
+            syncFromGoogleSheet(true);
+        }
+
+        // ดึงข้อมูลสดจาก Google Sheets (อ่านคอลัมน์ J ของชีต M1 - M12)
+        async function syncFromGoogleSheet(showFeedback = true) {
+            const sheetId = localStorage.getItem(STORAGE_KEY_GSHEET_ID) || DEFAULT_GSHEET_ID;
+            const syncIcon = document.getElementById('syncIcon');
+            const syncBtnText = document.getElementById('syncBtnText');
+
+            if (syncIcon) syncIcon.classList.add('animate-spin');
+            if (syncBtnText) syncBtnText.textContent = 'กำลังดึงข้อมูล...';
+
+            try {
+                // ดึงข้อมูลทีละชีต M1 - M12 ผ่าน Google Visualization Query (ดึงเฉพาะคอลัมน์ J เพื่อความรวดเร็ว)
+                const fetchPromises = SHEET_NAMES.map(async (sheetName) => {
+                    const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}&tq=${encodeURIComponent('SELECT J')}`;
+                    const response = await fetch(url);
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    const text = await response.text();
+                    
+                    // แปลงรูปแบบ response ของ Google gviz JSONP เป็น JSON ปกติ
+                    const jsonMatch = text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\);/);
+                    if (!jsonMatch) return { sheetName, valid: false };
+
+                    const jsonData = JSON.parse(jsonMatch[1]);
+                    if (jsonData.status === 'error') return { sheetName, valid: false };
+
+                    let complaint = 0;
+                    let unsuccessful = 0;
+                    let nonComplaint = 0;
+
+                    const rows = jsonData.table?.rows || [];
+                    rows.forEach(row => {
+                        const cell = row.c && row.c[0];
+                        const val = cell ? (cell.v ?? cell.f) : null;
+                        const type = classifyColumnJValue(val);
+                        if (type === 'complaint') complaint++;
+                        if (type === 'unsuccessful') unsuccessful++;
+                        if (type === 'nonComplaint') nonComplaint++;
+                    });
+
+                    return { sheetName, valid: true, complaint, unsuccessful, nonComplaint };
+                });
+
+                const results = await Promise.all(fetchPromises);
+                const validResults = results.filter(r => r.valid);
+
+                if (validResults.length === 0) {
+                    throw new Error('ไม่สามารถเข้าถึงข้อมูลได้ กรุณาตรวจสอบว่า Google Sheets ตั้งค่าแชร์เป็น "ทุกคนที่มีลิงก์สามารถดูได้" และมีชื่อชีต M1 - M12');
+                }
+
+                const newData = {};
+                SHEET_NAMES.forEach(s => {
+                    const found = validResults.find(r => r.sheetName === s);
+                    newData[s] = found 
+                        ? { complaint: found.complaint, unsuccessful: found.unsuccessful, nonComplaint: found.nonComplaint }
+                        : { complaint: 0, unsuccessful: 0, nonComplaint: 0 };
+                });
+
+                appData = newData;
+                updateDashboard();
+                renderMiniChartsGrid();
+
+                if (showFeedback && !document.getElementById('importModal').classList.contains('hidden')) {
+                    showModalMessage(`ดึงข้อมูลจาก Google Sheets สำเร็จ! (${validResults.length} ชีต)`, 'success');
+                    setTimeout(() => toggleImportModal(), 1000);
+                }
+
+            } catch (err) {
+                console.error('Google Sheets Sync Error:', err);
+                if (showFeedback) {
+                    if (document.getElementById('importModal').classList.contains('hidden')) {
+                        toggleImportModal();
+                    }
+                    showModalMessage('ดึงข้อมูลไม่สำเร็จ: ' + err.message, 'error');
+                }
+            } finally {
+                if (syncIcon) syncIcon.classList.remove('animate-spin');
+                if (syncBtnText) syncBtnText.textContent = 'ซิงค์ข้อมูลสด (Google Sheets)';
+            }
+        }
+
+        // สร้างปุ่มเลือกชีต (ทั้งหมด + M1 - M12)
+        function renderSheetTabs() {
+            const container = document.getElementById('sheetTabs');
+            container.innerHTML = '';
+
+            const allOptions = ['ALL', ...SHEET_NAMES];
+            allOptions.forEach(sheet => {
+                const btn = document.createElement('button');
+                const isSelected = selectedSheet === sheet;
+                btn.textContent = sheet === 'ALL' ? 'รวมทั้งหมด (M1 - M12)' : sheet;
+                btn.className = `px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition cursor-pointer ${
+                    isSelected 
+                    ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-200' 
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`;
+                btn.onclick = () => {
+                    selectedSheet = sheet;
+                    renderSheetTabs();
+                    updateDashboard();
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        // เปลี่ยนประเภทกราฟ (Pie / Doughnut)
+        function setChartType(type) {
+            chartType = type;
+            document.getElementById('btnPie').className = type === 'pie' 
+                ? 'px-2.5 py-1 rounded-lg font-medium bg-indigo-600 text-white transition' 
+                : 'px-2.5 py-1 rounded-lg font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
+            document.getElementById('btnDoughnut').className = type === 'doughnut' 
+                ? 'px-2.5 py-1 rounded-lg font-medium bg-indigo-600 text-white transition' 
+                : 'px-2.5 py-1 rounded-lg font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
+            
+            updateDashboard();
+            renderMiniChartsGrid();
+        }
+
+        // คำนวณยอดรวมของชีตที่เลือก
+        function getStatsForSelection(sheetKey) {
+            if (sheetKey === 'ALL') {
+                let complaint = 0;
+                let unsuccessful = 0;
+                let nonComplaint = 0;
+                SHEET_NAMES.forEach(s => {
+                    complaint += (appData[s]?.complaint || 0);
+                    unsuccessful += (appData[s]?.unsuccessful || 0);
+                    nonComplaint += (appData[s]?.nonComplaint || 0);
+                });
+                return { 
+                    complaint, 
+                    unsuccessful, 
+                    nonComplaint, 
+                    total: complaint + unsuccessful + nonComplaint 
+                };
+            } else {
+                const complaint = appData[sheetKey]?.complaint || 0;
+                const unsuccessful = appData[sheetKey]?.unsuccessful || 0;
+                const nonComplaint = appData[sheetKey]?.nonComplaint || 0;
+                return { 
+                    complaint, 
+                    unsuccessful, 
+                    nonComplaint, 
+                    total: complaint + unsuccessful + nonComplaint 
+                };
+            }
+        }
+
+        // อัปเดตการ์ดตัวเลข, กราฟหลัก และตารางสรุป
+        function updateDashboard() {
+            const stats = getStatsForSelection(selectedSheet);
+            const labelText = selectedSheet === 'ALL' ? 'รวม M1 - M12' : `ชีต ${selectedSheet}`;
+
+            // อัปเดต KPI Cards
+            document.getElementById('kpiSheetLabel').textContent = labelText;
+            document.getElementById('kpiTotal').textContent = `${stats.total.toLocaleString()} ชิ้น`;
+            document.getElementById('kpiComplaint').textContent = `${stats.complaint.toLocaleString()} ชิ้น`;
+            document.getElementById('kpiUnsuccessful').textContent = `${stats.unsuccessful.toLocaleString()} ชิ้น`;
+            document.getElementById('kpiNonComplaint').textContent = `${stats.nonComplaint.toLocaleString()} ชิ้น`;
+
+            const compPct = stats.total > 0 ? ((stats.complaint / stats.total) * 100).toFixed(1) : '0.0';
+            const unsuccPct = stats.total > 0 ? ((stats.unsuccessful / stats.total) * 100).toFixed(1) : '0.0';
+            const nonCompPct = stats.total > 0 ? ((stats.nonComplaint / stats.total) * 100).toFixed(1) : '0.0';
+
+            document.getElementById('kpiComplaintPct').textContent = `${compPct}%`;
+            document.getElementById('kpiUnsuccessfulPct').textContent = `${unsuccPct}%`;
+            document.getElementById('kpiNonComplaintPct').textContent = `${nonCompPct}%`;
+
+            // อัปเดตหัวข้อกราฟหลัก
+            document.getElementById('chartTitle').textContent = `แผนภูมิวงกลม: ${selectedSheet === 'ALL' ? 'ภาพรวมทุกชีต (M1 - M12)' : 'ข้อมูลชีต ' + selectedSheet}`;
+
+            // วาดกราฟวงกลมหลัก
+            renderMainChart(stats.complaint, stats.unsuccessful, stats.nonComplaint);
+
+            // วาดตารางสรุป
+            renderSummaryTable();
+        }
+
+        // สร้าง/อัปเดตกราฟวงกลมหลัก
+        function renderMainChart(complaintCount, unsuccessfulCount, nonComplaintCount) {
+            const ctx = document.getElementById('mainPieChart').getContext('2d');
+
+            if (mainChartInstance) {
+                mainChartInstance.destroy();
+            }
+
+            mainChartInstance = new Chart(ctx, {
+                type: chartType,
+                data: {
+                    labels: ['ร้องเรียนสำเร็จ', 'ร้องเรียนไม่สำเร็จ', 'ไม่ร้องเรียน'],
+                    datasets: [{
+                        data: [complaintCount, unsuccessfulCount, nonComplaintCount],
+                        backgroundColor: [
+                            CHART_COLORS.complaint,
+                            CHART_COLORS.unsuccessful,
+                            CHART_COLORS.nonComplaint
+                        ],
+                        hoverBackgroundColor: [
+                            CHART_HOVER_COLORS.complaint,
+                            CHART_HOVER_COLORS.unsuccessful,
+                            CHART_HOVER_COLORS.nonComplaint
+                        ],
+                        borderColor: '#ffffff',
+                        borderWidth: 3,
+                        hoverOffset: 8
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                padding: 16,
+                                usePointStyle: true,
+                                pointStyle: 'circle',
+                                font: {
+                                    family: "'Prompt', sans-serif",
+                                    size: 13,
+                                    weight: '500'
+                                }
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(15, 23, 42, 0.92)',
+                            padding: 12,
+                            titleFont: { family: "'Prompt', sans-serif", size: 14 },
+                            bodyFont: { family: "'Prompt', sans-serif", size: 13 },
+                            callbacks: {
+                                label: function(context) {
+                                    const value = context.raw || 0;
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                                    return ` ${context.label}: ${value.toLocaleString()}  (${percentage}%)`;
+                                }
+                            }
+                        },
+                        datalabels: {
+                            color: '#ffffff',
+                            font: {
+                                family: "'Prompt', sans-serif",
+                                weight: 'bold',
+                                size: 13
+                            },
+                            formatter: (value, ctx) => {
+                                const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                                if (total === 0 || value === 0) return '';
+                                const pctNum = (value / total) * 100;
+                                // ซ่อนตัวเลขบนชิ้นกราฟที่เล็กเกินไป (< 4%) เพื่อไม่ให้ซ้อนทับกัน (ดูได้ใน Tooltip และ Legend)
+                                if (pctNum < 4) return '';
+                                return `${value.toLocaleString()} \n(${pctNum.toFixed(1)}%)`;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // สร้างตารางสรุปข้อมูล M1 - M12
+        function renderSummaryTable() {
+            const tbody = document.getElementById('summaryTableBody');
+            const tfoot = document.getElementById('summaryTableFoot');
+            tbody.innerHTML = '';
+
+            let sumComplaint = 0;
+            let sumUnsuccessful = 0;
+            let sumNonComplaint = 0;
+
+            SHEET_NAMES.forEach(sheet => {
+                const c = appData[sheet]?.complaint || 0;
+                const u = appData[sheet]?.unsuccessful || 0;
+                const nc = appData[sheet]?.nonComplaint || 0;
+                const total = c + u + nc;
+                const pct = total > 0 ? ((c / total) * 100).toFixed(1) : '0.0';
+
+                sumComplaint += c;
+                sumUnsuccessful += u;
+                sumNonComplaint += nc;
+
+                const isSelected = selectedSheet === sheet;
+                const tr = document.createElement('tr');
+                tr.className = `cursor-pointer transition ${isSelected ? 'bg-indigo-50/80 font-semibold' : 'hover:bg-slate-50'}`;
+                tr.onclick = () => {
+                    selectedSheet = sheet;
+                    renderSheetTabs();
+                    updateDashboard();
+                };
+
+                tr.innerHTML = `
+                    <td class="py-2.5 px-3 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full ${isSelected ? 'bg-indigo-600' : 'bg-slate-300'}"></span>
+                        ${sheet}
+                    </td>
+                    <td class="py-2.5 px-3 text-right text-emerald-600 font-medium">${c.toLocaleString()} </td>
+                    <td class="py-2.5 px-3 text-right text-rose-600 font-medium">${u.toLocaleString()} </td>
+                    <td class="py-2.5 px-3 text-right text-amber-600 font-medium">${nc.toLocaleString()} </td>
+                    <td class="py-2.5 px-3 text-right text-slate-700 font-semibold">${total.toLocaleString()} </td>
+                    <td class="py-2.5 px-3 text-right">
+                        <span class="px-2 py-0.5 rounded-full text-xs ${parseFloat(pct) > 15 ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}">
+                            ${pct}%
+                        </span>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            const grandTotal = sumComplaint + sumUnsuccessful + sumNonComplaint;
+            const grandPct = grandTotal > 0 ? ((sumComplaint / grandTotal) * 100).toFixed(1) : '0.0';
+
+            tfoot.innerHTML = `
+                <tr class="cursor-pointer hover:bg-slate-100" onclick="selectedSheet='ALL'; renderSheetTabs(); updateDashboard();">
+                    <td class="py-3 px-3">รวมทั้งหมด</td>
+                    <td class="py-3 px-3 text-right text-emerald-600">${sumComplaint.toLocaleString()} </td>
+                    <td class="py-3 px-3 text-right text-rose-600">${sumUnsuccessful.toLocaleString()} </td>
+                    <td class="py-3 px-3 text-right text-amber-600">${sumNonComplaint.toLocaleString()} </td>
+                    <td class="py-3 px-3 text-right">${grandTotal.toLocaleString()} </td>
+                    <td class="py-3 px-3 text-right text-indigo-700">${grandPct}%</td>
+                </tr>
+            `;
+        }
+
+        // สร้างกราฟวงกลมขนาดเล็กของทั้ง 12 ชีต (M1 - M12)
+        function renderMiniChartsGrid() {
+            const grid = document.getElementById('miniChartsGrid');
+            grid.innerHTML = '';
+
+            // ทำลาย instance เดิมก่อนสร้างใหม่
+            Object.values(miniChartInstances).forEach(chart => chart.destroy());
+            miniChartInstances = {};
+
+            SHEET_NAMES.forEach(sheet => {
+                const c = appData[sheet]?.complaint || 0;
+                const u = appData[sheet]?.unsuccessful || 0;
+                const nc = appData[sheet]?.nonComplaint || 0;
+                const total = c + u + nc;
+                const compPct = total > 0 ? ((c / total) * 100).toFixed(1) : '0.0';
+
+                const card = document.createElement('div');
+                card.className = 'border border-slate-200 rounded-xl p-3.5 hover:border-indigo-300 hover:shadow-md transition cursor-pointer bg-slate-50/40';
+                card.onclick = () => {
+                    selectedSheet = sheet;
+                    renderSheetTabs();
+                    updateDashboard();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                };
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="font-bold text-sm text-slate-800">${sheet}</span>
+                        <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600">ร้องเรียน ${compPct}%</span>
+                    </div>
+                    <div class="h-36 relative">
+                        <canvas id="miniChart_${sheet}"></canvas>
+                    </div>
+                    <div class="mt-2 pt-2 border-t border-slate-100 grid grid-cols-3 gap-1 text-[11px] text-slate-500 text-center">
+                        <div>ร้องเรียนสำเร็จ<br><b class="text-emerald-600 text-xs">${c.toLocaleString()} </b></div>
+                        <div>ไม่สำเร็จ<br><b class="text-rose-600 text-xs">${u.toLocaleString()} </b></div>
+                        <div>ไม่ร้องเรียน<br><b class="text-amber-600 text-xs">${nc.toLocaleString()} </b></div>
+                    </div>
+                `;
+                grid.appendChild(card);
+
+                const ctx = document.getElementById(`miniChart_${sheet}`).getContext('2d');
+                miniChartInstances[sheet] = new Chart(ctx, {
+                    type: chartType,
+                    data: {
+                        labels: ['ร้องเรียนสำเร็จ', 'ร้องเรียนไม่สำเร็จ', 'ไม่ร้องเรียน'],
+                        datasets: [{
+                            data: [c, u, nc],
+                            backgroundColor: [
+                                CHART_COLORS.complaint,
+                                CHART_COLORS.unsuccessful,
+                                CHART_COLORS.nonComplaint
+                            ],
+                            borderColor: '#ffffff',
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            datalabels: {
+                                color: '#fff',
+                                font: { family: "'Prompt', sans-serif", size: 10, weight: 'bold' },
+                                formatter: (val, context) => {
+                                    const sum = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    if (sum === 0 || val === 0) return '';
+                                    const pct = Math.round((val / sum) * 100);
+                                    return pct >= 8 ? pct + '%' : '';
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+        }
+
+        // เปิด/ปิด Modal นำเข้าข้อมูล
+        function toggleImportModal() {
+            const modal = document.getElementById('importModal');
+            const msgBox = document.getElementById('modalMessage');
+            msgBox.classList.add('hidden');
+            if (modal.classList.contains('hidden')) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            } else {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        // ฟังก์ชันจำแนกข้อความในคอลัมน์ J เป็น 3 ประเภท: "ร้องเรียน", "ร้องเรียนไม่สำเร็จ", "ไม่ร้องเรียน"
+        function classifyColumnJValue(rawVal) {
+            if (rawVal === null || rawVal === undefined) return null;
+            const text = String(rawVal).trim().replace(/\s+/g, '');
+            if (!text) return null;
+
+            // ลำดับการตรวจสอบสำคัญมาก: ต้องตรวจคำเฉพาะเจาะจงก่อนคำทั่วไป ("ร้องเรียน")
+            // 1. ตรวจสอบ "ร้องเรียนไม่สำเร็จ" ก่อน
+            if (text.includes('ร้องเรียนไม่สำเร็จ') || text.includes('ไม่สำเร็จ')) {
+                return 'unsuccessful';
+            }
+            // 2. ตรวจสอบ "ไม่ร้องเรียน"
+            if (text.includes('ไม่ร้องเรียน') || text.includes('ไม่พบ') || text.toLowerCase() === 'no') {
+                return 'nonComplaint';
+            }
+            // 3. ตรวจสอบ "ร้องเรียน"
+            if (text.includes('ร้องเรียน') || text.toLowerCase() === 'yes') {
+                return 'complaint';
+            }
+            return null; // ข้ามหัวตาราง (Header) หรือค่าว่าง
+        }
+
+        // อ่านไฟล์ Excel (.xlsx) หรือ CSV ที่อัปโหลด
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+
+                    let matchedSheetsCount = 0;
+                    const newData = {};
+
+                    // เตรียมโครงสร้าง M1 - M12
+                    SHEET_NAMES.forEach(s => {
+                        newData[s] = { complaint: 0, unsuccessful: 0, nonComplaint: 0 };
+                    });
+
+                    workbook.SheetNames.forEach(sheetName => {
+                        const normalizedName = sheetName.trim().toUpperCase();
+                        if (SHEET_NAMES.includes(normalizedName)) {
+                            matchedSheetsCount++;
+                            const worksheet = workbook.Sheets[sheetName];
+                            // แปลงเป็น Array ของแถว (header: 1 เพื่ออ้างอิงตาม index คอลัมน์: A=0, ..., I=8, J=9)
+                            const rows = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+
+                            rows.forEach(row => {
+                                const colJValue = row[9]; // คอลัมน์ J คือ index 9
+                                const type = classifyColumnJValue(colJValue);
+                                if (type === 'complaint') newData[normalizedName].complaint++;
+                                if (type === 'unsuccessful') newData[normalizedName].unsuccessful++;
+                                if (type === 'nonComplaint') newData[normalizedName].nonComplaint++;
+                            });
+                        }
+                    });
+
+                    if (matchedSheetsCount === 0) {
+                        // กรณีไฟล์มีชีตเดียว (เช่น CSV) ให้นำเข้าสู่ M1
+                        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                        const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+                        rows.forEach(row => {
+                            // เช็คคอลัมน์ J (index 9) หรือถ้ามีคอลัมน์เดียวให้เช็ค index 0
+                            const val = row.length > 9 ? row[9] : row[0];
+                            const type = classifyColumnJValue(val);
+                            if (type === 'complaint') newData['M1'].complaint++;
+                            if (type === 'unsuccessful') newData['M1'].unsuccessful++;
+                            if (type === 'nonComplaint') newData['M1'].nonComplaint++;
+                        });
+                        showModalMessage('ไม่พบชื่อชีต M1-M12 ในไฟล์ ระบบจึงนำเข้าข้อมูลจากชีตแรกไปยัง M1 เรียบร้อยแล้ว', 'success');
+                    } else {
+                        showModalMessage(`นำเข้าข้อมูลสำเร็จ! พบชีต M1-M12 จำนวน ${matchedSheetsCount} ชีต (อ่านจากคอลัมน์ J)`, 'success');
+                    }
+
+                    appData = newData;
+                    updateDashboard();
+                    renderMiniChartsGrid();
+
+                    setTimeout(() => {
+                        toggleImportModal();
+                    }, 1200);
+
+                } catch (err) {
+                    showModalMessage('เกิดข้อผิดพลาดในการอ่านไฟล์: ' + err.message, 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        // ประมวลผลข้อมูลที่ผู้ใช้คัดลอกมาวางใน Textarea
+        function handlePastedData() {
+            const targetSheet = document.getElementById('pasteTargetSheet').value;
+            const rawText = document.getElementById('pasteDataTextarea').value;
+
+            if (!rawText.trim()) {
+                showModalMessage('กรุณาวางข้อมูลจากคอลัมน์ J ก่อนกดประมวลผล', 'error');
+                return;
+            }
+
+            const lines = rawText.split(/\r?\n/);
+            let complaint = 0;
+            let unsuccessful = 0;
+            let nonComplaint = 0;
+
+            lines.forEach(line => {
+                // รองรับกรณีคัดลอกมาหลายคอลัมน์คั่นด้วย Tab
+                const cells = line.split('\t');
+                cells.forEach(cell => {
+                    const type = classifyColumnJValue(cell);
+                    if (type === 'complaint') complaint++;
+                    if (type === 'unsuccessful') unsuccessful++;
+                    if (type === 'nonComplaint') nonComplaint++;
+                });
+            });
+
+            if (complaint === 0 && unsuccessful === 0 && nonComplaint === 0) {
+                showModalMessage('ไม่พบคำว่า "ร้องเรียน", "ร้องเรียนไม่สำเร็จ" หรือ "ไม่ร้องเรียน" ในข้อความที่วาง', 'error');
+                return;
+            }
+
+            appData[targetSheet] = { complaint, unsuccessful, nonComplaint };
+            selectedSheet = targetSheet;
+            renderSheetTabs();
+            updateDashboard();
+            renderMiniChartsGrid();
+
+            document.getElementById('pasteDataTextarea').value = '';
+            showModalMessage(`บันทึกเข้าชีต ${targetSheet} สำเร็จ (ร้องเรียน: ${complaint}, ร้องเรียนไม่สำเร็จ: ${unsuccessful}, ไม่ร้องเรียน: ${nonComplaint})`, 'success');
+
+            setTimeout(() => {
+                toggleImportModal();
+            }, 1000);
+        }
+
+        // แสดงข้อความแจ้งเตือนใน Modal
+        function showModalMessage(msg, type) {
+            const box = document.getElementById('modalMessage');
+            box.textContent = msg;
+            box.classList.remove('hidden', 'bg-rose-50', 'text-rose-700', 'bg-emerald-50', 'text-emerald-700');
+            if (type === 'error') {
+                box.classList.add('bg-rose-50', 'text-rose-700');
+            } else {
+                box.classList.add('bg-emerald-50', 'text-emerald-700');
+            }
+        }
+    </script>
+</body>
+</html>
